@@ -1,0 +1,53 @@
+desc: --massif-out-file=ms.out
+cmd: ./space linear 200000
+time_unit: i
+#-----------
+snapshot=0
+#-----------
+time=0
+mem_heap_B=0
+mem_heap_extra_B=0
+mem_stacks_B=0
+heap_tree=empty
+#-----------
+snapshot=1
+#-----------
+time=103727
+mem_heap_B=1600000
+mem_heap_extra_B=8
+mem_stacks_B=0
+heap_tree=empty
+#-----------
+snapshot=2
+#-----------
+time=1703782
+mem_heap_B=1600000
+mem_heap_extra_B=8
+mem_stacks_B=0
+heap_tree=peak
+n1: 1600000 (heap allocation functions) malloc/new/new[], --alloc-fns, etc.
+ n0: 1600000 0x1087DB: main (in /work/space)
+#-----------
+snapshot=3
+#-----------
+time=1703782
+mem_heap_B=0
+mem_heap_extra_B=0
+mem_stacks_B=0
+heap_tree=empty
+#-----------
+snapshot=4
+#-----------
+time=1704659
+mem_heap_B=4096
+mem_heap_extra_B=8
+mem_stacks_B=0
+heap_tree=empty
+#-----------
+snapshot=5
+#-----------
+time=1710007
+mem_heap_B=0
+mem_heap_extra_B=0
+mem_stacks_B=0
+heap_tree=empty

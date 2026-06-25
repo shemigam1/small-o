@@ -1,0 +1,3 @@
+# host-cross-compiled binaries copied into the docker image (see Dockerfile)
+/build-out/
+/.env

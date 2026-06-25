@@ -1,0 +1,101 @@
+# Full smallo stack — `docker compose up --build` brings up everything:
+# Postgres, Redis, schema migration, the Go API + grading worker, and the
+# Next.js frontend. The browser only ever talks to the frontend (:3000), which
+# proxies /api to the API — so the deployment is IP-independent and needs no
+# CORS. Participants open http://<host-LAN-IP>:3000.
+#
+# The worker grades untrusted code by spawning sandbox containers on the HOST
+# Docker daemon (Docker-out-of-Docker via the mounted socket). The language
+# images (python:3.12-slim, gcc:13, node:24-slim) must exist on the host.
+name: smallo
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: smallo
+      POSTGRES_PASSWORD: smallo
+      POSTGRES_DB: smallo
+    ports:
+      - "0.0.0.0:5433:5432" # host access only; services use postgres:5432
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U smallo"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7
+    ports:
+      - "0.0.0.0:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # one-shot: apply DB migrations, then exit
+  migrate:
+    image: smallo-backend
+    command: ["migrate"]
+    environment:
+      DATABASE_URL: postgres://smallo:smallo@postgres:5432/smallo?sslmode=disable
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    build:
+      context: ./backend
+    image: smallo-backend
+    command: ["api"]
+    environment:
+      DATABASE_URL: postgres://smallo:smallo@postgres:5432/smallo?sslmode=disable
+      REDIS_ADDR: redis:6379
+      JWT_SECRET: dev-secret-change-me
+      HTTP_ADDR: ":8080"
+      CORS_ORIGINS: "*"
+      MAX_ATTEMPTS: "10" # submissions per (user, problem)
+      SUBMISSION_COOLDOWN_SECONDS: "15" # min gap between a user's resubmits
+    ports:
+      - "0.0.0.0:8080:8080" # optional, handy for curl/health
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  worker:
+    image: smallo-backend
+    command: ["worker"]
+    environment:
+      DATABASE_URL: postgres://smallo:smallo@postgres:5432/smallo?sslmode=disable
+      REDIS_ADDR: redis:6379
+      GRADER_CONCURRENCY: "6" # parallel correctness grades
+      COMPLEXITY_CONCURRENCY: "2" # parallel valgrind passes (CPU/mem heavy)
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock # DooD: spawn sandbox containers
+    depends_on:
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        API_PROXY_TARGET: http://api:8080
+    image: smallo-frontend
+    ports:
+      - "0.0.0.0:3000:3000"
+    depends_on:
+      - api
+
+volumes:
+  pgdata:
