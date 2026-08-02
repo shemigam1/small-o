@@ -1,0 +1,112 @@
+@import "tailwindcss";
+
+/* ── smallo design tokens (from the Bracket design system) ───────────────── */
+:root {
+  --bg: #ffffff;
+  --surface: #f7f8fa;
+  --surface-2: #eef1f5;
+  --border: #e2e6eb;
+  --ink: #0b1220;
+  --muted: #5b6675;
+  --blue: #2563eb;
+  --blue-strong: #1d4ed8;
+  --blue-tint: #eaf1ff;
+  --orange: #ff6a1a;
+  --orange-strong: #e85d10;
+  --orange-tint: #fff1e8;
+  --accepted: #16a34a;
+  --accepted-tint: #e8f7ee;
+  --failed: #dc2626;
+  --failed-tint: #fcebea;
+  --canvas: #e7eaef;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-border: var(--border);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-blue: var(--blue);
+  --color-blue-strong: var(--blue-strong);
+  --color-blue-tint: var(--blue-tint);
+  --color-orange: var(--orange);
+  --color-orange-strong: var(--orange-strong);
+  --color-orange-tint: var(--orange-tint);
+  --color-accepted: var(--accepted);
+  --color-accepted-tint: var(--accepted-tint);
+  --color-failed: var(--failed);
+  --color-failed-tint: var(--failed-tint);
+  --font-sans: var(--font-inter), system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains), monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+.font-mono {
+  font-family: var(--font-mono);
+}
+
+@keyframes vIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.35;
+    transform: scale(0.85);
+  }
+}
+.animate-vin {
+  animation: vIn 0.45s ease-out both;
+}
+.animate-pulse-dot {
+  animation: pulse 1.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: #d6dbe2;
+  border-radius: 6px;
+  border: 2px solid var(--bg);
+}
