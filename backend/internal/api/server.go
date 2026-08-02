@@ -18,12 +18,17 @@ import (
 )
 
 type Server struct {
-	cfg       config.Config
-	pool      *pgxpool.Pool
-	q         *store.Queries
-	issuer    *auth.Issuer
-	queue     *asynq.Client
-	inspector *asynq.Inspector
+	cfg           config.Config
+	pool          *pgxpool.Pool
+	q             *store.Queries
+	issuer        *auth.Issuer
+	queue         *asynq.Client
+	inspector     *asynq.Inspector
+	loginThrottle *loginThrottle
+
+	// runSem bounds concurrent synchronous sample runs so Run-spam can't spawn
+	// unlimited sandbox containers in the API process.
+	runSem chan struct{}
 
 	// leaderboard read-through cache: many users poll it, but it changes slowly,
 	// so serve a recent snapshot and recompute at most once per TTL.
@@ -35,12 +40,14 @@ type Server struct {
 func NewServer(cfg config.Config, pool *pgxpool.Pool, queue *asynq.Client) *Server {
 	q := store.New(pool)
 	return &Server{
-		cfg:       cfg,
-		pool:      pool,
-		q:         q,
-		issuer:    auth.NewIssuer(cfg.JWTSecret, cfg.JWTTTL),
-		queue:     queue,
-		inspector: asynq.NewInspector(asynq.RedisClientOpt{Addr: cfg.RedisAddr}),
+		cfg:           cfg,
+		pool:          pool,
+		q:             q,
+		issuer:        auth.NewIssuer(cfg.JWTSecret, cfg.JWTTTL),
+		queue:         queue,
+		inspector:     asynq.NewInspector(asynq.RedisClientOpt{Addr: cfg.RedisAddr}),
+		loginThrottle: newLoginThrottle(),
+		runSem:        make(chan struct{}, cfg.RunConcurrency),
 	}
 }
 
@@ -76,6 +83,7 @@ func (s *Server) Router() http.Handler {
 			r.Get("/my/problems", s.handleListMyProblems)
 			r.Get("/problems/{id}", s.handleGetProblem)
 			r.Post("/problems/{id}/submissions", s.handleCreateSubmission)
+			r.Post("/problems/{id}/run", s.handleRunCode)
 			r.Get("/submissions/{id}", s.handleGetSubmission)
 		})
 

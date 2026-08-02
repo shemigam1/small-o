@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -83,9 +84,16 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	in.Email = strings.ToLower(strings.TrimSpace(in.Email))
 
+	if locked, wait := s.loginThrottle.locked(in.Email); locked {
+		writeErr(w, http.StatusTooManyRequests,
+			fmt.Sprintf("too many attempts — try again in %ds", int(wait.Seconds())+1))
+		return
+	}
+
 	u, err := s.q.GetUserByEmail(r.Context(), in.Email)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
+			s.loginThrottle.fail(in.Email)
 			writeErr(w, http.StatusUnauthorized, "invalid credentials")
 			return
 		}
@@ -93,9 +101,11 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !auth.CheckPassword(u.PasswordHash, in.Password) {
+		s.loginThrottle.fail(in.Email)
 		writeErr(w, http.StatusUnauthorized, "invalid credentials")
 		return
 	}
+	s.loginThrottle.reset(in.Email)
 	s.issueAndRespond(w, u)
 }
 

@@ -31,6 +31,14 @@ func defaultLimits() Limits {
 	return Limits{Wall: 5 * time.Second, MemoryKB: 262144, Pids: 128, CPUs: "1.0"}
 }
 
+// buildTimeoutSec bounds compilation (defends against compiler bombs). Real
+// compiles finish in well under a second.
+const buildTimeoutSec = 15
+
+// maxOutputBytes caps captured stdout/stderr per run so a hostile program can't
+// exhaust the worker's memory. Kept in sync with the head -c in the scripts.
+const maxOutputBytes = 65536
+
 type Spec struct {
 	Language string
 	Source   string
@@ -70,22 +78,29 @@ func RunBatch(ctx context.Context, language, source string, stdins []string, lim
 		"--network", "none",
 		"--cap-drop", "ALL",
 		"--security-opt", "no-new-privileges",
+		"--user", "65534:65534", // nobody — untrusted code never runs as root
 		"--pids-limit", fmt.Sprintf("%d", lim.Pids),
 		"--memory", fmt.Sprintf("%dk", lim.MemoryKB),
 		"--memory-swap", fmt.Sprintf("%dk", lim.MemoryKB),
 		"--cpus", lim.CPUs,
 		"--tmpfs", "/sandbox:exec,size=64m,mode=0777",
 		"-w", "/sandbox",
+		"-e", "TMPDIR=/sandbox", // gcc temp files land on the writable tmpfs
+		"-e", "HOME=/sandbox",
 		"-e", "SRC_B64=" + base64.StdEncoding.EncodeToString([]byte(source)),
+		"-e", "BUILD_B64=" + base64.StdEncoding.EncodeToString([]byte(l.build)),
 		"-e", fmt.Sprintf("NUM_TESTS=%d", len(stdins)),
 	}
 	for i, s := range stdins {
 		args = append(args, "-e", fmt.Sprintf("TC%d=%s", i, base64.StdEncoding.EncodeToString([]byte(s))))
 	}
 
-	// Build once (capture build stderr → @@BUILDERR on failure), then loop the
-	// inputs emitting machine-readable, base64-wrapped results.
-	script := fmt.Sprintf(`if %s 2>build_err; then :; else printf '@@BUILDERR '; base64 -w0 <build_err; printf '\n'; exit 0; fi
+	// Build once under a compile timeout (defends against compiler bombs), then
+	// loop the inputs. Output is capped (head -c) so a hostile program can't
+	// flood the worker's memory. The build command comes in via env so its own
+	// quoting can't collide with the wrapping sh -c.
+	script := fmt.Sprintf(`build=$(printf %%s "$BUILD_B64" | base64 -d)
+if timeout -s KILL %ds sh -c "$build" 2>build_err; then :; else printf '@@BUILDERR '; head -c 65536 build_err | base64 -w0; printf '\n'; exit 0; fi
 i=0
 while [ "$i" -lt "$NUM_TESTS" ]; do
   eval "val=\$TC$i"
@@ -95,10 +110,10 @@ while [ "$i" -lt "$NUM_TESTS" ]; do
   code=$?
   en=$(date +%%s%%N)
   printf '@@T %%d %%d %%d\n' "$i" "$code" "$(( (en - st) / 1000000 ))"
-  printf '@@O '; base64 -w0 < out; printf '\n'
-  printf '@@E '; base64 -w0 < err; printf '\n'
+  printf '@@O '; head -c 65536 out | base64 -w0; printf '\n'
+  printf '@@E '; head -c 65536 err | base64 -w0; printf '\n'
   i=$(( i + 1 ))
-done`, l.build, wallSec, l.run)
+done`, buildTimeoutSec, wallSec, l.run)
 
 	args = append(args, l.image, "sh", "-c", script)
 
@@ -239,26 +254,33 @@ func Measure(ctx context.Context, spec Spec) (MeasureResult, error) {
 	}
 	srcB64 := base64.StdEncoding.EncodeToString([]byte(spec.Source))
 
-	// Build, capture stdin to a file, then run callgrind and massif against it.
-	script := fmt.Sprintf(`%s
+	// Compile under a timeout (build via env so quoting is safe), capture stdin
+	// to a file, then run callgrind and massif against it. A failed compile emits
+	// "0 0" so the caller treats it as unmeasurable.
+	script := fmt.Sprintf(`build=$(printf %%s "$BUILD_B64" | base64 -d)
+timeout -s KILL %ds sh -c "$build" 2>/dev/null || { echo "0 0"; exit 0; }
 cat > in
 timeout -s KILL %ds valgrind --tool=callgrind --callgrind-out-file=cg --quiet %s < in >/dev/null 2>&1
 IR=$(grep '^summary:' cg | cut -d' ' -f2)
 timeout -s KILL %ds valgrind --tool=massif --massif-out-file=ms --quiet %s < in >/dev/null 2>&1
 PEAK=$(grep 'mem_heap_B=' ms | cut -d= -f2 | sort -n | tail -1)
-echo "$IR $PEAK"`, cr.build, wallSec, cr.run, wallSec, cr.run)
+echo "$IR $PEAK"`, buildTimeoutSec, wallSec, cr.run, wallSec, cr.run)
 
 	args := []string{
 		"run", "--rm", "-i",
 		"--network", "none",
 		"--cap-drop", "ALL",
 		"--security-opt", "no-new-privileges",
+		"--user", "65534:65534",
 		"--pids-limit", fmt.Sprintf("%d", lim.Pids),
 		"--memory", fmt.Sprintf("%dk", lim.MemoryKB),
 		"--cpus", lim.CPUs,
 		"--tmpfs", "/sandbox:exec,size=256m,mode=0777",
 		"-w", "/sandbox",
+		"-e", "TMPDIR=/sandbox",
+		"-e", "HOME=/sandbox",
 		"-e", "SRC_B64=" + srcB64,
+		"-e", "BUILD_B64=" + base64.StdEncoding.EncodeToString([]byte(cr.build)),
 		complexityImage, "sh", "-c", script,
 	}
 

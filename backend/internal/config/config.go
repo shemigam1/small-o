@@ -22,6 +22,9 @@ type Config struct {
 	// kept lower).
 	GraderConcurrency     int
 	ComplexityConcurrency int
+	// RunConcurrency bounds synchronous "Run against samples" executions in the
+	// API process so a flood of Run clicks can't spawn unlimited containers.
+	RunConcurrency int
 	// MaxAttempts caps submissions per (user, problem). SubmissionCooldown is the
 	// minimum gap between a user's submissions to the same problem.
 	MaxAttempts        int
@@ -40,6 +43,7 @@ func Load() (Config, error) {
 		JWTTTL:             24 * time.Hour,
 		GraderConcurrency:     envInt("GRADER_CONCURRENCY", 6),
 		ComplexityConcurrency: envInt("COMPLEXITY_CONCURRENCY", 2),
+		RunConcurrency:        envInt("RUN_CONCURRENCY", 4),
 		MaxAttempts:           envInt("MAX_ATTEMPTS", 10),
 		SubmissionCooldown: time.Duration(envInt("SUBMISSION_COOLDOWN_SECONDS", 15)) * time.Second,
 	}

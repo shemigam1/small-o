@@ -28,8 +28,8 @@ services:
 
   redis:
     image: redis:7
-    ports:
-      - "0.0.0.0:6379:6379"
+    # not published to the host — services reach it via the compose network
+    # (redis:6379). Avoids clashing with other local projects on 6379.
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -60,8 +60,11 @@ services:
       CORS_ORIGINS: "*"
       MAX_ATTEMPTS: "10" # submissions per (user, problem)
       SUBMISSION_COOLDOWN_SECONDS: "15" # min gap between a user's resubmits
+      RUN_CONCURRENCY: "4" # bounded synchronous sample runs (the "Run" button)
     ports:
       - "0.0.0.0:8080:8080" # optional, handy for curl/health
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock # DooD: the Run endpoint spawns sandbox containers
     depends_on:
       postgres:
         condition: service_healthy

@@ -11,6 +11,8 @@ import (
 	"github.com/shemigam1/small-o/backend/internal/tasks"
 )
 
+const maxCodeBytes = 256 * 1024 // 256 KB source cap
+
 func (s *Server) handleCreateSubmission(w http.ResponseWriter, r *http.Request) {
 	problemID, ok := parseID(w, r)
 	if !ok {
@@ -26,6 +28,10 @@ func (s *Server) handleCreateSubmission(w http.ResponseWriter, r *http.Request) 
 	}
 	if in.Code == "" || in.Language == "" {
 		writeErr(w, http.StatusBadRequest, "language and code required")
+		return
+	}
+	if len(in.Code) > maxCodeBytes {
+		writeErr(w, http.StatusRequestEntityTooLarge, "submission too large")
 		return
 	}
 	if !slices.Contains(judge.SupportedLanguages(), in.Language) {
@@ -116,6 +122,18 @@ func (s *Server) handleGetSubmission(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "db error")
 		return
+	}
+	// Hidden testcases carry the hidden inputs in their output — a participant
+	// could echo stdin to read them. Strip stdout/stderr on hidden tests for
+	// non-admins. (Compile errors are identical across tests, so they still
+	// surface on the visible samples.)
+	if !c.IsAdmin {
+		for i := range results {
+			if results[i].Hidden {
+				results[i].Stdout = ""
+				results[i].Stderr = ""
+			}
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"submission": sub, "results": results})
 }

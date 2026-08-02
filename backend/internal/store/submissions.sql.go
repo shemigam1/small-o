@@ -250,18 +250,35 @@ func (q *Queries) ListSubmissionsByUser(ctx context.Context, userID uuid.UUID) (
 }
 
 const listTestResultsBySubmission = `-- name: ListTestResultsBySubmission :many
-select id, submission_id, testcase_id, passed, cpu_time_ms, memory_kb, stdout, stderr from test_results where submission_id = $1
+select tr.id, tr.submission_id, tr.testcase_id, tr.passed, tr.cpu_time_ms, tr.memory_kb, tr.stdout, tr.stderr, tc.hidden, tc.ord
+from test_results tr
+join testcases tc on tc.id = tr.testcase_id
+where tr.submission_id = $1
+order by tc.ord
 `
 
-func (q *Queries) ListTestResultsBySubmission(ctx context.Context, submissionID uuid.UUID) ([]TestResult, error) {
+type ListTestResultsBySubmissionRow struct {
+	ID           uuid.UUID `json:"id"`
+	SubmissionID uuid.UUID `json:"submission_id"`
+	TestcaseID   uuid.UUID `json:"testcase_id"`
+	Passed       bool      `json:"passed"`
+	CpuTimeMs    int32     `json:"cpu_time_ms"`
+	MemoryKb     int32     `json:"memory_kb"`
+	Stdout       string    `json:"stdout"`
+	Stderr       string    `json:"stderr"`
+	Hidden       bool      `json:"hidden"`
+	Ord          int32     `json:"ord"`
+}
+
+func (q *Queries) ListTestResultsBySubmission(ctx context.Context, submissionID uuid.UUID) ([]ListTestResultsBySubmissionRow, error) {
 	rows, err := q.db.Query(ctx, listTestResultsBySubmission, submissionID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []TestResult{}
+	items := []ListTestResultsBySubmissionRow{}
 	for rows.Next() {
-		var i TestResult
+		var i ListTestResultsBySubmissionRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.SubmissionID,
@@ -271,6 +288,8 @@ func (q *Queries) ListTestResultsBySubmission(ctx context.Context, submissionID 
 			&i.MemoryKb,
 			&i.Stdout,
 			&i.Stderr,
+			&i.Hidden,
+			&i.Ord,
 		); err != nil {
 			return nil, err
 		}
@@ -329,8 +348,8 @@ func (q *Queries) SetSubmissionStatus(ctx context.Context, arg SetSubmissionStat
 
 const userProblemSubmissionStats = `-- name: UserProblemSubmissionStats :one
 select
-    count(*)::int               as attempts,
-    (max(created_at))::timestamptz as last_at
+    (count(*) filter (where status <> 'ERROR'))::int as attempts,
+    (max(created_at))::timestamptz                   as last_at
 from submissions
 where user_id = $1 and problem_id = $2
 `
@@ -345,6 +364,8 @@ type UserProblemSubmissionStatsRow struct {
 	LastAt   pgtype.Timestamptz `json:"last_at"`
 }
 
+// attempts excludes ERROR (infra failures the user didn't cause); cooldown still
+// considers the most recent submission of any status.
 func (q *Queries) UserProblemSubmissionStats(ctx context.Context, arg UserProblemSubmissionStatsParams) (UserProblemSubmissionStatsRow, error) {
 	row := q.db.QueryRow(ctx, userProblemSubmissionStats, arg.UserID, arg.ProblemID)
 	var i UserProblemSubmissionStatsRow

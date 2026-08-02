@@ -10,9 +10,11 @@ select * from submissions where id = $1;
 select * from submissions where user_id = $1 order by created_at desc;
 
 -- name: UserProblemSubmissionStats :one
+-- attempts excludes ERROR (infra failures the user didn't cause); cooldown still
+-- considers the most recent submission of any status.
 select
-    count(*)::int               as attempts,
-    (max(created_at))::timestamptz as last_at
+    (count(*) filter (where status <> 'ERROR'))::int as attempts,
+    (max(created_at))::timestamptz                   as last_at
 from submissions
 where user_id = $1 and problem_id = $2;
 
@@ -38,7 +40,11 @@ values ($1, $2, $3, $4, $5, $6, $7)
 returning *;
 
 -- name: ListTestResultsBySubmission :many
-select * from test_results where submission_id = $1;
+select tr.*, tc.hidden, tc.ord
+from test_results tr
+join testcases tc on tc.id = tr.testcase_id
+where tr.submission_id = $1
+order by tc.ord;
 
 -- name: SetSubmissionComplexity :exec
 -- Adds the complexity bonus after the (faster) correctness pass already set DONE.

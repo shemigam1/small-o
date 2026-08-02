@@ -39,7 +39,7 @@ type Querier interface {
 	ListRecentSubmissions(ctx context.Context) ([]ListRecentSubmissionsRow, error)
 	ListScalingCasesByProblem(ctx context.Context, problemID uuid.UUID) ([]ScalingCase, error)
 	ListSubmissionsByUser(ctx context.Context, userID uuid.UUID) ([]Submission, error)
-	ListTestResultsBySubmission(ctx context.Context, submissionID uuid.UUID) ([]TestResult, error)
+	ListTestResultsBySubmission(ctx context.Context, submissionID uuid.UUID) ([]ListTestResultsBySubmissionRow, error)
 	ListTestcasesByProblem(ctx context.Context, problemID uuid.UUID) ([]Testcase, error)
 	ListVisibleTestcasesByProblem(ctx context.Context, problemID uuid.UUID) ([]Testcase, error)
 	SetEvent(ctx context.Context, arg SetEventParams) (Event, error)
@@ -47,6 +47,8 @@ type Querier interface {
 	SetSubmissionComplexity(ctx context.Context, arg SetSubmissionComplexityParams) error
 	SetSubmissionStatus(ctx context.Context, arg SetSubmissionStatusParams) error
 	UpdateProblem(ctx context.Context, arg UpdateProblemParams) (Problem, error)
+	// attempts excludes ERROR (infra failures the user didn't cause); cooldown still
+	// considers the most recent submission of any status.
 	UserProblemSubmissionStats(ctx context.Context, arg UserProblemSubmissionStatsParams) (UserProblemSubmissionStatsRow, error)
 }
 

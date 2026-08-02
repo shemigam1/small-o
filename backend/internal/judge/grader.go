@@ -78,7 +78,7 @@ func (g *Grader) GradeCorrectness(ctx context.Context, submissionID uuid.UUID) (
 		for i, tc := range cases {
 			totalWeight += tc.Weight
 			res := results[i]
-			passed := res.ExitCode == 0 && normalize(res.Stdout) == normalize(tc.ExpectedStdout)
+			passed := res.ExitCode == 0 && Normalize(res.Stdout) == Normalize(tc.ExpectedStdout)
 			if passed {
 				passedWeight += tc.Weight
 			}
@@ -184,9 +184,9 @@ func (g *Grader) measureComplexity(
 	return timeClass, spaceClass, timePoints, spacePoints
 }
 
-// normalize makes output comparison robust to trailing whitespace and line-ending
+// Normalize makes output comparison robust to trailing whitespace and line-ending
 // differences without being lax about content.
-func normalize(s string) string {
+func Normalize(s string) string {
 	s = strings.ReplaceAll(s, "\r\n", "\n")
 	lines := strings.Split(s, "\n")
 	for i := range lines {
